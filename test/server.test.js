@@ -97,7 +97,8 @@ test('share roles and boss settings are enforced over HTTP and WebSocket', async
   assert.equal(home.status, 200);
   const homepage = await home.text();
   assert.match(homepage, /Good work gets/);
-  assert.match(homepage, /placehold\.co/);
+  assert.match(homepage, /\/assets\/images\/peek-list\.webp/);
+  assert.doesNotMatch(homepage, /placehold\.co/);
   assert.match(home.headers.get('cache-control'), /no-store/);
   assert.doesNotMatch(homepage, /serviceWorker\.register/);
   assert.equal((await fetch(`${baseUrl}/login`)).status, 200);

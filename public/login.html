@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f5ee" />
+    <meta name="description" content="Choose a demo identity to try Peek." />
+    <title>Log in to Peek</title>
+    <link rel="stylesheet" href="/landing.css" />
+    <script src="/login.js" defer></script>
+  </head>
+  <body class="login-page">
+    <header class="landing-nav login-nav">
+      <a class="wordmark" href="/" aria-label="Peek home">peek<span>.</span></a>
+      <a class="nav-login" href="/">Back to Peek <span aria-hidden="true">↗</span></a>
+    </header>
+    <main class="login-main">
+      <section class="login-card" aria-labelledby="login-title">
+        <h1 id="login-title">Pick a seat.<br /><span>Come on in.</span></h1>
+        <p class="login-intro">Choose a demo identity to open the Peek app. No password needed for this local preview.</p>
+        <div class="demo-accounts" aria-label="Demo account choices">
+          <button class="demo-account" type="button" data-name="Alex Morgan">
+            <span class="demo-avatar demo-avatar-one" aria-hidden="true">A</span>
+            <span class="demo-account-copy"><b>Alex Morgan</b><span>Project owner</span></span>
+            <span class="demo-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="demo-account" type="button" data-name="Jordan Lee">
+            <span class="demo-avatar demo-avatar-two" aria-hidden="true">J</span>
+            <span class="demo-account-copy"><b>Jordan Lee</b><span>Collaborator</span></span>
+            <span class="demo-arrow" aria-hidden="true">↗</span>
+          </button>
+          <button class="demo-account" type="button" data-name="Morgan Reed">
+            <span class="demo-avatar demo-avatar-three" aria-hidden="true">M</span>
+            <span class="demo-account-copy"><b>Morgan Reed</b><span>Guest viewer</span></span>
+            <span class="demo-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+        <p class="demo-notice">These are display-name presets for testing, not real accounts. Sign-in through Lockin SSO is planned for later. To test multiple people, open Peek in separate browser profiles and share a list invite link.</p>
+        <p class="login-error" id="loginError" role="status" aria-live="polite"></p>
+      </section>
+      <p class="login-footnote"><a href="/">← Back to the Peek homepage</a></p>
+    </main>
+  </body>
+</html>

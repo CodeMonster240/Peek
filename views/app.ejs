@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f7f5" />
+    <meta name="description" content="A shared task list for teams and the people checking in on them." />
+    <title>Peek - shared work, less mystery</title>
+    <link rel="preload" as="image" href="/assets/noto-peeking.webp" type="image/webp" fetchpriority="high" />
+    <style>
+      html, body { min-height: 100%; margin: 0; }
+      .loader {
+        position: fixed;
+        z-index: 20;
+        inset: 0;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 12px;
+        background: #f5f7f5;
+        color: #78858b;
+        font: 14px/1.5 Inter, ui-sans-serif, system-ui, sans-serif;
+      }
+      .loader-eyes { display: block; width: 48px; height: 48px; }
+      .loader-eyes img { display: block; width: 100%; height: 100%; }
+    </style>
+    <link rel="stylesheet" href="/styles.css" />
+    <script src="https://unpkg.com/lucide@0.468.0" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body
+    data-owner-name="<%= ownerName %>"
+    data-is-owner="<%= isOwner %>"
+    data-owner-role="<%= ownerRole %>"
+  >
+    <div class="loader" id="loader" role="status" aria-label="Loading Peek">
+      <picture class="loader-eyes" aria-hidden="true">
+        <source srcset="/assets/noto-peeking.webp" type="image/webp" />
+        <img src="/assets/noto-peeking.gif" width="48" height="48" alt="" fetchpriority="high" />
+      </picture>
+      <span id="loaderMessage" aria-live="polite">Getting things in order</span>
+    </div>
+
+    <header class="topbar">
+      <div class="topbar-brand">
+        <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Collapse navigation" aria-expanded="true" aria-controls="appSidebar">
+          <i data-lucide="panel-left" aria-hidden="true"></i>
+        </button>
+        <a class="wordmark" href="/" aria-label="Peek home">peek<span>.</span></a>
+      </div>
+      <div class="topbar-actions">
+        <span class="connection-label" id="connectionLabel"></span>
+        <button class="button button-quiet" id="identityButton" type="button" hidden></button>
+      </div>
+    </header>
+
+    <div class="app-shell sidebar-collapsed" id="appShell">
+      <%- include('partials/sidebar') %>
+      <main class="app-main">
+      <section class="dashboard page" id="dashboard" hidden>
+        <div class="dashboard-heading">
+          <div>
+            <h1>Your lists</h1>
+            <p class="muted">The work, in one place. The check-ins, nearby.</p>
+          </div>
+          <button class="button button-primary" id="newListButton" type="button">Create a list <i data-lucide="plus" aria-hidden="true"></i></button>
+        </div>
+
+        <div class="dashboard-tools">
+          <h2>Recently edited</h2>
+          <span class="muted" id="recentCount"></span>
+        </div>
+        <div class="recent-list" id="recentList"></div>
+        <div class="empty-state" id="emptyState" hidden>
+          <div class="empty-mark" aria-hidden="true"><i data-lucide="arrow-up-right"></i></div>
+          <h2>Nothing on the board yet.</h2>
+          <p>Start a list. Invite a collaborator. Keep the status updates where everyone can see them.</p>
+          <button class="button button-primary" id="emptyCreateButton" type="button">Create your first list</button>
+        </div>
+      </section>
+
+      <section class="workspace page" id="workspace" hidden>
+        <div class="workspace-heading">
+          <div class="workspace-title">
+            <button class="back-button" id="backButton" type="button" aria-label="Back to lists"><i data-lucide="arrow-left" aria-hidden="true"></i></button>
+            <div>
+              <h1 id="roomTitle"></h1>
+              <p class="muted" id="roomSummary"></p>
+            </div>
+          </div>
+          <div class="workspace-actions" id="ownerActions" hidden>
+            <button class="button button-secondary" id="settingsButton" type="button">Settings</button>
+            <button class="button button-primary" id="shareButton" type="button">Share</button>
+          </div>
+          <button class="button button-secondary chat-toggle" id="chatToggle" type="button" aria-label="Toggle collaboration panel" title="Toggle collaboration panel" aria-expanded="true" aria-controls="sidePanel" hidden><i data-lucide="message-circle" aria-hidden="true"></i></button>
+        </div>
+
+        <div class="workspace-grid" id="workspaceGrid">
+          <section class="task-panel" aria-labelledby="taskHeading">
+            <div class="section-heading">
+              <div>
+                <h2 id="taskHeading">The list</h2>
+                <span class="muted" id="taskCount"></span>
+              </div>
+              <span class="progress-label" id="progressLabel"></span>
+            </div>
+            <div class="task-tabs" role="tablist" aria-label="Filter tasks">
+              <button class="task-tab is-active" id="allTasksTab" type="button" role="tab" aria-selected="true" aria-controls="taskList" data-filter="all">All Tasks <span id="allTaskCount">0</span></button>
+              <button class="task-tab" id="todoTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="todo">To Do <span id="todoTaskCount">0</span></button>
+              <button class="task-tab" id="completedTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="completed">Completed <span id="completedTaskCount">0</span></button>
+            </div>
+            <form class="add-task" id="addTaskForm" hidden>
+              <label class="sr-only" for="taskInput">Add a task</label>
+              <input id="taskInput" name="task" maxlength="240" placeholder="Add a task worth tracking" autocomplete="off" />
+              <button class="button button-primary" type="submit">Add task</button>
+            </form>
+            <div class="task-list" id="taskList" role="tabpanel" tabindex="0" aria-labelledby="allTasksTab"></div>
+            <p class="empty-tasks" id="emptyTasks" hidden>No tasks yet. A suspiciously quiet start.</p>
+            <p class="sr-only" id="taskReorderStatus" role="status" aria-live="polite"></p>
+          </section>
+
+          <aside class="side-panel" id="sidePanel" aria-label="Collaboration panel" hidden>
+            <section class="presence-section" aria-labelledby="presenceHeading">
+              <div class="section-heading compact-heading">
+                <h2 id="presenceHeading">In the room</h2>
+                <span class="presence-count" id="presenceCount"></span>
+              </div>
+              <ul class="presence-list" id="presenceList"></ul>
+            </section>
+            <section class="chat-section" aria-labelledby="chatHeading">
+              <div class="section-heading compact-heading">
+                <div>
+                  <h2 id="chatHeading">Side chat</h2>
+                  <p class="muted">A sensible place for status updates.</p>
+                </div>
+                <button class="icon-button" id="collapseChatButton" type="button" aria-label="Collapse side chat" aria-expanded="true"><i data-lucide="minus" aria-hidden="true"></i></button>
+              </div>
+              <div class="chat-body" id="chatBody">
+                <div class="chat-log" id="chatLog" aria-live="polite" aria-relevant="additions"></div>
+                <form class="chat-form" id="chatForm">
+                  <label class="sr-only" for="chatInput">Write a message</label>
+                  <input id="chatInput" maxlength="500" placeholder="Write a message…" autocomplete="off" />
+                  <button class="button button-primary send-button" type="submit" aria-label="Send message">Send</button>
+                </form>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </section>
+      </main>
+    </div>
+
+    <dialog class="dialog" id="createDialog" aria-labelledby="createTitle">
+      <form class="dialog-content" id="createForm">
+        <div class="dialog-heading">
+          <div>
+            <h2 id="createTitle">Start a list</h2>
+            <p class="muted">A little structure. A lot less “quick question”.</p>
+          </div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <label class="field-label" for="listName">List name</label>
+        <input id="listName" maxlength="80" placeholder="Monday's priorities" required />
+        <button class="button button-primary dialog-submit" type="submit">Create list</button>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="shareDialog" aria-labelledby="shareTitle">
+      <div class="dialog-content">
+        <div class="dialog-heading">
+          <div>
+            <h2 id="shareTitle">Invite someone in</h2>
+            <p class="muted">Choose how much of the meeting they get to be in.</p>
+          </div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <label class="field-label" for="shareRole">Access level</label>
+        <select id="shareRole">
+          <option value="viewer">Viewer · tasks only</option>
+          <option value="editor">Editor · tasks and chat</option>
+          <option value="boss">Boss · chat, with authority</option>
+        </select>
+        <div class="share-link-row">
+          <input id="shareLink" readonly aria-label="Generated share link" placeholder="Your invite link will appear here" />
+          <button class="button button-secondary" id="copyLinkButton" type="button" disabled>Copy</button>
+        </div>
+        <button class="button button-primary dialog-submit" id="createLinkButton" type="button">Create invite link</button>
+        <div class="dialog-divider"><span>or send it by email</span></div>
+        <form class="email-form" id="emailForm">
+          <label class="sr-only" for="inviteEmail">Email address</label>
+          <input id="inviteEmail" type="email" placeholder="name@company.com" required />
+          <button class="button button-secondary" type="submit">Send invite</button>
+        </form>
+        <p class="form-message" id="shareMessage" role="status"></p>
+      </div>
+    </dialog>
+
+    <dialog class="dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+      <form class="dialog-content" id="settingsForm">
+        <div class="dialog-heading">
+          <div>
+            <h2 id="settingsTitle">A word about authority</h2>
+            <p class="muted">Bosses are chat-only until you explicitly say otherwise.</p>
+          </div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <label class="setting-row">
+          <span><strong>Let bosses add tasks</strong><small>They can put new work on the list.</small></span>
+          <input id="allowBossAdd" type="checkbox" />
+        </label>
+        <label class="setting-row">
+          <span><strong>Let bosses edit tasks</strong><small>They can check off, rename, and remove tasks.</small></span>
+          <input id="allowBossEdit" type="checkbox" />
+        </label>
+        <button class="button button-primary dialog-submit" type="submit">Save settings</button>
+      </form>
+    </dialog>
+
+    <dialog class="dialog" id="identityDialog" aria-labelledby="identityTitle">
+      <form class="dialog-content" id="identityForm">
+        <div class="dialog-heading">
+          <div>
+            <h2 id="identityTitle">What should we call you?</h2>
+            <p class="muted">Your name appears beside your tasks and messages.</p>
+          </div>
+          <button class="icon-button" type="button" data-close-dialog aria-label="Close dialog"><i data-lucide="x" aria-hidden="true"></i></button>
+        </div>
+        <label class="field-label" for="displayName">Name</label>
+        <input id="displayName" maxlength="32" required />
+        <button class="button button-primary dialog-submit" type="submit">Save name</button>
+      </form>
+    </dialog>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

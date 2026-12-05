@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { normalizeRoom } = require('./roomState');
 
 function safeRoomId(roomId) {
@@ -36,24 +37,54 @@ function createStore(options = {}) {
     return path.join(roomsDir, `${safeRoomId(roomId)}.json`);
   }
 
+  function writeRoomFile(file, room, exclusive = false) {
+    const temporaryFile = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(temporaryFile, JSON.stringify(room, null, 2), { flag: 'wx' });
+    try {
+      if (exclusive && fs.existsSync(file)) {
+        throw new Error('Room already exists');
+      }
+      fs.renameSync(temporaryFile, file);
+    } catch (error) {
+      fs.rmSync(temporaryFile, { force: true });
+      throw error;
+    }
+  }
+
+  function createRoom(roomData) {
+    ensureStorage();
+    const id = safeRoomId(roomData.id);
+    const file = roomFile(id);
+    if (fs.existsSync(file)) {
+      throw new Error('Room already exists');
+    }
+    const room = normalizeRoom({ ...roomData, id });
+    writeRoomFile(file, room, true);
+    roomCache.set(id, room);
+    return room;
+  }
+
   function loadRoom(roomId) {
     ensureStorage();
     const id = safeRoomId(roomId);
-    if (roomCache.has(id)) {
-      return roomCache.get(id);
-    }
-
     const file = roomFile(id);
-    let room;
+    const existing = findRoom(id);
+    if (existing) return existing;
 
-    if (fs.existsSync(file)) {
-      room = normalizeRoom(JSON.parse(fs.readFileSync(file, 'utf8')));
-      room.id = id;
-    } else {
-      room = normalizeRoom({ id, todos: [], chat: [] });
-      fs.writeFileSync(file, JSON.stringify(room, null, 2));
-    }
+    const room = normalizeRoom({ id, todos: [], chat: [] });
+    writeRoomFile(file, room);
+    roomCache.set(id, room);
+    return room;
+  }
 
+  function findRoom(roomId) {
+    ensureStorage();
+    const id = safeRoomId(roomId);
+    if (roomCache.has(id)) return roomCache.get(id);
+    const file = roomFile(id);
+    if (!fs.existsSync(file)) return null;
+    const room = normalizeRoom(JSON.parse(fs.readFileSync(file, 'utf8')));
+    room.id = id;
     roomCache.set(id, room);
     return room;
   }
@@ -61,7 +92,25 @@ function createStore(options = {}) {
   function saveRoom(roomId) {
     const id = safeRoomId(roomId);
     const room = loadRoom(id);
-    fs.writeFileSync(roomFile(id), JSON.stringify(room, null, 2));
+    writeRoomFile(roomFile(id), room);
+  }
+
+  function getRole(room, accessToken) {
+    if (typeof accessToken !== 'string' || accessToken.length < 16) {
+      return null;
+    }
+    const tokenHash = crypto.createHash('sha256').update(accessToken).digest();
+    const matches = (storedHash) => {
+      if (typeof storedHash !== 'string') return false;
+      const expected = Buffer.from(storedHash, 'hex');
+      return expected.length === tokenHash.length && crypto.timingSafeEqual(expected, tokenHash);
+    };
+
+    if (matches(room.ownerTokenHash)) {
+      return 'owner';
+    }
+    const share = room.shares.find((item) => matches(item.tokenHash));
+    return share?.role || null;
   }
 
   return {
@@ -69,10 +118,16 @@ function createStore(options = {}) {
     roomsDir,
     usersFile,
     ensureStorage,
+    createRoom,
     loadRoom,
+    findRoom,
     saveRoom,
-    safeRoomId
+    safeRoomId,
+    getRole
   };
 }
 
-module.exports = { createStore };
+module.exports = {
+  createStore,
+  hashAccessToken: (token) => crypto.createHash('sha256').update(token).digest('hex')
+};

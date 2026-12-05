@@ -1,7 +1,7 @@
 {
   "name": "peek",
   "version": "1.0.0",
-  "description": "A todo list for micromanagers",
+  "description": "A live shared task list with role-based collaboration",
   "main": "server.js",
   "scripts": {
     "test": "node --test",
@@ -15,7 +15,10 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "dotenv": "^18.0.10",
+    "ejs": "^7.0.2",
     "express": "^5.3.0",
-    "ws": "^8.22.1"
+    "resend": "^6.41.0",
+    "ws": "^8.23.1"
   }
 }

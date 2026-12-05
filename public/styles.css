@@ -956,24 +956,20 @@ input::placeholder {
 
 .presence-details {
   min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .presence-name {
-  overflow: hidden;
   color: #3b494e;
-  font-size: 11px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .presence-activity {
-  overflow: hidden;
-  margin-top: 2px;
   color: #99a3a2;
   font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .presence-role {
@@ -1440,36 +1436,12 @@ input::placeholder {
   }
 
   .side-panel {
-    order: 2;
     display: block;
   }
 
   .presence-section {
     border-right: 0;
     border-bottom: 1px solid #edf0ed;
-  }
-
-  .workspace-grid:not(.panel-hidden) .side-panel {
-    position: fixed;
-    z-index: 8;
-    inset: auto 10px max(10px, env(safe-area-inset-bottom));
-    width: min(520px, calc(100vw - 20px));
-    margin-inline: auto;
-    max-height: min(70vh, 560px);
-    overflow-y: auto;
-    box-shadow: var(--shadow);
-    animation: panel-arrive 180ms ease both;
-  }
-
-  @keyframes panel-arrive {
-    from {
-      opacity: 0;
-      transform: translateY(8px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
   }
 
   .task-list {

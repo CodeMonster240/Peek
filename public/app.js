@@ -271,8 +271,10 @@ function renderSidebar() {
   }
 }
 
+const phoneViewport = window.matchMedia('(max-width: 680px)');
+
 function closeSidebarOnMobile() {
-  if (!window.matchMedia('(max-width: 680px)').matches) return;
+  if (!phoneViewport.matches) return;
   setSidebarCollapsed(true);
 }
 
@@ -282,17 +284,13 @@ function setSidebarCollapsed(collapsed, persist = true) {
   button.setAttribute('aria-expanded', String(!collapsed));
   button.setAttribute('aria-label', collapsed ? 'Open navigation' : 'Collapse navigation');
   button.title = collapsed ? 'Open navigation' : 'Collapse navigation';
-  byId('sidebarScrim').hidden = collapsed || !window.matchMedia('(max-width: 680px)').matches;
+  byId('sidebarScrim').hidden = collapsed || !phoneViewport.matches;
   if (persist) writeStorage('peek-sidebar-collapsed', collapsed);
 }
 
-setSidebarCollapsed(
-  readStorage('peek-sidebar-collapsed', window.matchMedia('(max-width: 680px)').matches),
-  false
-);
-window.addEventListener('resize', () => {
-  const collapsed = appShell.classList.contains('sidebar-collapsed');
-  byId('sidebarScrim').hidden = collapsed || !window.matchMedia('(max-width: 680px)').matches;
+setSidebarCollapsed(phoneViewport.matches || readStorage('peek-sidebar-collapsed', false), false);
+phoneViewport.addEventListener('change', ({ matches }) => {
+  setSidebarCollapsed(matches || readStorage('peek-sidebar-collapsed', false), false);
 });
 
 function ownerKey(roomId) {
@@ -388,9 +386,10 @@ function renderWorkspace(room) {
     const isViewer = room.role === 'viewer';
     const isOwner = room.role === 'owner';
     byId('roomTitle').textContent = room.title;
-    byId('roomSummary').textContent = isViewer
-      ? `You\'re a viewer in ${room.ownerName}\'s list`
-      : isOwner ? '' : `You're a ${room.role} in ${room.ownerName}'s list`;
+    const roleArticle = room.role === 'editor' ? 'an' : 'a';
+    byId('roomSummary').textContent = isOwner
+      ? ''
+      : `You're ${roleArticle} ${room.role} in ${room.ownerName}'s list`;
     byId('ownerActions').hidden = !isOwner;
     byId('backButton').hidden = isViewer;
     byId('chatToggle').hidden = isViewer;
@@ -711,7 +710,7 @@ function renderPresence(collaborators) {
     const activity = document.createElement('span');
     activity.className = 'presence-activity';
     activity.textContent = person.activity || 'reviewing the list';
-    details.append(name, activity);
+    details.append(name, ' · ', activity);
     const role = document.createElement('span');
     role.className = 'presence-role';
     role.textContent = person.role;

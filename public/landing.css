@@ -13,7 +13,7 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-body { min-width: 320px; margin: 0; }
+body { min-width: 320px; margin: 0; overflow-x: hidden; overflow-x: clip; }
 a { color: inherit; }
 a:focus-visible { outline: 3px solid #6b8f45; outline-offset: 4px; }
 
@@ -48,7 +48,32 @@ a:focus-visible { outline: 3px solid #6b8f45; outline-offset: 4px; }
 .button-dark { background: var(--ink); color: white; }
 .button-dark:hover { background: #39423a; }
 .hero-image, .showcase img, .example-grid img, .video-section img { width: 100%; display: block; object-fit: cover; background: #e6e9e2; }
-.hero-image { aspect-ratio: 1.82; }
+.hero-stage { position: relative; margin-top: 54px; padding-bottom: 46px; }
+.hero-stage::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  width: 100vw;
+  margin-left: -50vw;
+  top: 56%;
+  bottom: -90px;
+  background: #26382b;
+}
+.hero-window {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid rgb(29 29 31 / 22%);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 12px 12px 0 #c1e39a, 0 34px 70px rgb(20 28 22 / 22%);
+}
+.hero-rail { display: flex; align-items: center; justify-content: space-between; gap: 18px; height: 48px; padding: 0 18px; border-bottom: 1px solid #e8eae3; background: #fff; }
+.hero-url { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; color: #7c817a; }
+.hero-room-id { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 10.5px; letter-spacing: 0.09em; text-transform: uppercase; color: #8b9088; }
+.hero-image { aspect-ratio: 1.967; object-position: 50% 100%; height: auto; }
 
 .section-wrap { width: min(1220px, calc(100% - 48px)); margin: 0 auto; }
 .features { padding: 125px 0 145px; }
@@ -135,7 +160,13 @@ a:focus-visible { outline: 3px solid #6b8f45; outline-offset: 4px; }
   .hero h1 { font-size: clamp(57px, 13vw, 82px); }
   .hero-bottom { align-items: flex-start; flex-direction: column; gap: 21px; margin: 24px 0 34px; }
   .hero-bottom p { font-size: 18px; }
-  .hero-image { aspect-ratio: 1.1; }
+  .hero-image { aspect-ratio: 1.1; object-position: 50% 50%; }
+  .hero-stage { margin-top: 40px; padding-bottom: 26px; }
+  .hero-stage::before { top: 62%; bottom: -65px; }
+  .hero-window { border-radius: 9px; box-shadow: 7px 7px 0 #c1e39a, 0 20px 44px rgb(20 28 22 / 22%); }
+  .hero-rail { height: 34px; padding: 0 11px; gap: 10px; }
+  .hero-url { font-size: 10.5px; }
+  .hero-room-id { font-size: 9.5px; letter-spacing: 0.07em; }
   .features, .examples, .video-section { padding-top: 85px; padding-bottom: 90px; }
   .features h2, .examples h2 { font-size: clamp(46px, 10.5vw, 64px); }
   .feature-grid { grid-template-columns: 1fr; gap: 30px; margin-top: 45px; }

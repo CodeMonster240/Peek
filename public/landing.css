@@ -15,7 +15,7 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: auto; }
+html { scroll-behavior: auto; overflow-x: clip; }
 body { min-width: 320px; margin: 0; overflow-x: hidden; overflow-x: clip; }
 a { color: inherit; }
 a:focus-visible { outline: 3px solid var(--green); outline-offset: 4px; }

@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f5f2" />
     <meta name="description" content="A shared task list that keeps people, progress, and updates together." />
-    <title>Peek — work in view</title>
+    <title>Peek: work in view</title>
     <link rel="stylesheet" href="/landing.css" />
+    <script src="/vendor/gsap.min.js" defer></script>
+    <script src="/vendor/ScrollTrigger.min.js" defer></script>
+    <script src="/vendor/lenis.min.js" defer></script>
     <script src="/landing.js" defer></script>
   </head>
   <body class="landing-page">
@@ -21,12 +24,13 @@
     </header>
 
     <main>
-      <section class="hero">
-        <h1>Good work gets<br />better in the <span>open.</span></h1>
+      <section class="hero" aria-labelledby="hero-title">
+        <h1 id="hero-title">Good work gets<br />better in the <span>open.</span></h1>
         <div class="hero-bottom">
           <p>Shared lists, live updates, and just enough context to keep everyone moving together.</p>
           <a class="button button-dark" href="/login">Try Peek <span aria-hidden="true">↗</span></a>
         </div>
+
         <div class="hero-stage">
           <figure class="hero-window">
             <img
@@ -41,106 +45,166 @@
         </div>
       </section>
 
-      <section class="features section-wrap" id="features">
-        <h2>Everything your team<br />needs to stay <span>in sync.</span></h2>
-        <div class="feature-grid">
-          <article>
-            <h3>One list, always current.</h3>
-            <p>Add tasks and check them off together. Changes appear for everyone as they happen.</p>
-          </article>
-          <article>
-            <h3>The right people, right there.</h3>
-            <p>See who’s in the room and what they’re doing without another check-in.</p>
-          </article>
-          <article>
-            <h3>Conversation with context.</h3>
-            <p>Keep quick updates beside the work, not lost in another channel.</p>
-          </article>
-          <article>
-            <h3>Access that makes sense.</h3>
-            <p>Invite people to view, edit, or join the chat. The list owner decides.</p>
-          </article>
+      <section class="todo" id="features" aria-labelledby="todo-title">
+        <div class="todo-head">
+          <h2 id="todo-title">Everything your team<br />needs to stay <span>in sync.</span></h2>
         </div>
-      </section>
 
-      <section class="showcase" id="preview">
-        <div class="showcase-copy">
-          <h2>Less chasing.<br />More <span>doing.</span></h2>
-          <p>A shared list shows what’s done, what’s next, and who’s part of it. No extra setup to get in the way.</p>
-        </div>
-        <img
-          src="https://placehold.co/2000x1200/E3E8DF/26382B?text=Shared+list+close-up"
-          alt="Replace with a close-up screenshot of a Peek list, showing completed and remaining tasks."
-          loading="lazy"
-        />
-      </section>
+        <ol class="todo-list">
+          <li class="todo-item">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">One list, always current.</h3>
+              <p class="todo-copy">Add tasks and check them off together. Changes appear for everyone as they happen.</p>
+            </div>
+          </li>
 
-      <section class="examples section-wrap" id="examples">
-        <h2>Made for the work<br />that happens <span>every day.</span></h2>
-        <div class="example-grid">
-          <article>
-            <img
-              src="https://placehold.co/1200x900/E4E9E0/26382B?text=Team+shift+handoff+photo"
-              alt="Replace with a photo of a team handing over a shift."
-              loading="lazy"
-            />
-            <h3>A smoother handoff.</h3>
-            <p>Leave the next shift a clear list and the latest update.</p>
-          </article>
-          <article>
-            <img
-              src="https://placehold.co/1200x900/EAE8DF/26382B?text=Project+review+photo"
-              alt="Replace with a photo of a small team reviewing a project together."
-              loading="lazy"
-            />
-            <h3>A project in view.</h3>
-            <p>Let a client follow progress with a viewer link.</p>
-          </article>
-          <article>
-            <img
-              src="https://placehold.co/1200x900/E3E9E7/26382B?text=Event+team+photo"
-              alt="Replace with a photo of a team preparing an event."
-              loading="lazy"
-            />
-            <h3>A team ready to go.</h3>
-            <p>Keep event tasks and quick updates together in one place.</p>
-          </article>
-        </div>
-      </section>
+          <li class="todo-item">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">The right people, right there.</h3>
+              <p class="todo-copy">See who’s in the room and what they’re doing without another check-in.</p>
+            </div>
+          </li>
 
-      <section class="example-list">
-        <div>
-          <h2>One launch.<br />Everyone <span>in the loop.</span></h2>
-          <p>A sample Friday launch list, with the kind of small updates that keep a project moving.</p>
-        </div>
-        <div class="list-card" aria-label="Example Peek checklist">
-          <div class="list-heading">
-            <h3>Friday launch</h3>
-            <span>3 collaborators</span>
-          </div>
-          <ul>
-            <li class="is-done"><span aria-hidden="true">✓</span>Approve the final artwork</li>
-            <li class="is-done"><span aria-hidden="true">✓</span>Check the mobile layout</li>
-            <li><span aria-hidden="true"></span>Share the preview link</li>
-            <li><span aria-hidden="true"></span>Send the team an update</li>
-          </ul>
-          <p class="list-update"><strong>Jordan</strong> · Mobile looks good. Ready when you are.</p>
-        </div>
-      </section>
+          <li class="todo-item">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">Conversation with context.</h3>
+              <p class="todo-copy">Keep quick updates beside the work, not lost in another channel.</p>
+            </div>
+          </li>
 
-      <section class="video-section">
-        <h2>See how Peek <span>works.</span></h2>
-        <img
-          src="https://placehold.co/2400x1350/26382B/F5F5F2?text=Peek+demo+video"
-          alt="Replace with a 20-second screen recording: create a list, invite a collaborator, and show a task update appearing live."
-          loading="lazy"
-        />
-        <p>Replace this image with a short screen recording of Peek in use.</p>
-      </section>
+          <li class="todo-item">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">Access that makes sense.</h3>
+              <p class="todo-copy">Invite people to view, edit, or join the chat. The list owner decides.</p>
+            </div>
+          </li>
 
-      <section class="closing">
-        <h2>Keep everyone<br />on the <span>same page.</span></h2>
-        <a class="button button-light" href="/login">Try the demo <span aria-hidden="true">↗</span></a>
+          <li class="todo-item todo-item--major" id="preview">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">Less chasing. More <span>doing.</span></h3>
+              <p class="todo-copy">A shared list shows what’s done, what’s next, and who’s part of it. No extra setup to get in the way.</p>
+              <figure class="todo-media todo-media--wide">
+                <img
+                  src="/assets/images/peek-list.webp"
+                  alt="The Website refresh list in Peek, with three tasks checked off and two still open. The side panel shows Alex, Jordan, and Morgan in the room, their status updates, and the side chat."
+                  width="1800"
+                  height="902"
+                />
+              </figure>
+            </div>
+          </li>
+
+          <li class="todo-item todo-item--major" id="examples">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">Made for the work that happens <span>every&nbsp;day.</span></h3>
+              <div class="todo-grid">
+                <article>
+                  <img
+                    src="/assets/images/peek-handoff.webp"
+                    alt="A Peek list for a shift handoff. The drawer is counted and the counter restocked, while the handoff notes and morning delivery are still open."
+                    width="716"
+                    height="716"
+                  />
+                  <div class="todo-card-copy">
+                    <h4>A smoother handoff.</h4>
+                    <p>Leave the next shift a clear list and the latest update.</p>
+                  </div>
+                </article>
+                <article>
+                  <img
+                    src="/assets/images/peek-client.webp"
+                    alt="A Peek list for a client review. The pricing table and footer spacing are done, while the contact form and final invoice are still open."
+                    width="716"
+                    height="716"
+                  />
+                  <div class="todo-card-copy">
+                    <h4>A project in view.</h4>
+                    <p>Let a client follow progress with a viewer link.</p>
+                  </div>
+                </article>
+                <article>
+                  <img
+                    src="/assets/images/peek-market.webp"
+                    alt="A Peek list for a Saturday market. The stall layout and price cards are done, while the card reader and setup plan are still to do."
+                    width="716"
+                    height="716"
+                  />
+                  <div class="todo-card-copy">
+                    <h4>A team ready to go.</h4>
+                    <p>Keep event tasks and quick updates together in one place.</p>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </li>
+
+          <li class="todo-item todo-item--major">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <div class="todo-split">
+                <div class="todo-split-text">
+                  <h3 class="todo-title">One launch. Everyone <span>in the loop.</span></h3>
+                  <p class="todo-copy">A sample Friday launch list, with the kind of small updates that keep a project moving.</p>
+                </div>
+                <figure class="todo-split-media">
+                  <img
+                    src="/assets/images/peek-invite.webp"
+                    alt="Peek's invite dialog, with Editor access selected, an invite link field, and the option to send the invitation by email."
+                    width="848"
+                    height="745"
+                  />
+                </figure>
+              </div>
+            </div>
+          </li>
+
+          <li class="todo-item todo-item--major">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">See how Peek <span>works.</span></h3>
+              <figure class="todo-media">
+                <img
+                  src="/assets/images/peek-dashboard.webp"
+                  alt="The Peek dashboard with five recent lists, including Shift handoff, Website refresh, Saturday market, and a client review."
+                  width="1800"
+                  height="1012"
+                />
+              </figure>
+            </div>
+          </li>
+
+          <li class="todo-item todo-item--major">
+            <span class="todo-check" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><path pathLength="1" d="M4.2 10.6 8.1 14.6 15.9 5.8" /></svg>
+            </span>
+            <div class="todo-body">
+              <h3 class="todo-title">Keep everyone on the <span>same page.</span></h3>
+              <a class="button button-dark" href="/login">Try the demo <span aria-hidden="true">↗</span></a>
+            </div>
+          </li>
+        </ol>
       </section>
     </main>
 

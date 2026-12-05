@@ -48,7 +48,7 @@ a:focus-visible { outline: 3px solid #6b8f45; outline-offset: 4px; }
 .button-dark { background: var(--ink); color: white; }
 .button-dark:hover { background: #39423a; }
 .hero-image, .showcase img, .example-grid img, .video-section img { width: 100%; display: block; object-fit: cover; background: #e6e9e2; }
-.hero-stage { position: relative; margin-top: 54px; padding-bottom: 46px; }
+.hero-stage { position: relative; padding-bottom: 46px; }
 .hero-stage::before {
   content: "";
   position: absolute;

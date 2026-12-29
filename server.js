@@ -195,7 +195,7 @@ app.patch('/api/rooms/:roomId/settings', (req, res) => {
   res.json({ settings: room.settings });
 });
 
-app.get(['/app', '/app.html'], (req, res) => {
+app.get(['/app', '/app.html', '/controller', '/viewboard'], (req, res) => {
   res.set('Cache-Control', 'no-store');
   const access = getRoomAccess(req.query.room, req.query.key);
   res.render('app', {
@@ -206,7 +206,7 @@ app.get(['/app', '/app.html'], (req, res) => {
 });
 app.get('/login', (_req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+  res.sendFile('login.html', { root: path.join(__dirname, 'public') });
 });
 
 app.use(express.static(path.join(__dirname, 'public'), {

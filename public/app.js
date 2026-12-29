@@ -1400,7 +1400,7 @@ function renderViewboard() {
   nowText.classList.toggle('is-long', currentText.length > 110);
   nowText.classList.toggle('is-empty', !current);
   byId('viewboardNowMeta').textContent = current
-    ? `Added by ${current.author || 'someone'} · 1 of ${open.length} open`
+    ? `Added by ${current.author || 'someone'}`
     : '';
 
   const upNextList = byId('viewboardUpNext');

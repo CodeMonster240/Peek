@@ -65,12 +65,12 @@ select:focus-visible {
   gap: 12px;
   background: var(--canvas);
   color: var(--muted);
-  transition: opacity 240ms ease, visibility 240ms ease;
 }
 
 .loader.is-done {
   visibility: hidden;
   opacity: 0;
+  transition: opacity 240ms ease, visibility 240ms ease;
 }
 
 .loader-eyes {

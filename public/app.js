@@ -199,8 +199,8 @@ function formatRelativeDate(value) {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(time);
 }
 
-function showDashboard() {
-  if (state.display.mode) exitDisplayMode({ restoreFocus: false });
+function showDashboard({ mode = null, updateUrl = true, replace = false } = {}) {
+  if (state.display.mode) exitDisplayMode({ restoreFocus: false, updateUrl: false });
   closeSocket();
   state.roomId = null;
   state.key = null;
@@ -209,8 +209,11 @@ function showDashboard() {
   document.body.dataset.ownerName = '';
   document.body.dataset.isOwner = 'false';
   document.body.dataset.ownerRole = '';
-  const url = new URL('/app', window.location.origin);
-  history.pushState({}, '', url);
+  if (updateUrl) {
+    const url = routeUrl(null, null, mode);
+    if (replace) history.replaceState({}, '', url);
+    else history.pushState({}, '', url);
+  }
   updateDom(() => {
     workspace.hidden = true;
     dashboard.hidden = false;
@@ -235,7 +238,7 @@ function renderRecents() {
     link.href = roomUrl(recent.roomId, recent.key || ownerKey(recent.roomId));
     link.addEventListener('click', (event) => {
       event.preventDefault();
-      openRoom(recent.roomId, recent.key || ownerKey(recent.roomId));
+      openRoom(recent.roomId, recent.key || ownerKey(recent.roomId), { mode: displayModeFromPath() });
     });
 
     const name = document.createElement('span');
@@ -269,7 +272,7 @@ function renderSidebar() {
     if (recent.roomId === state.roomId) link.setAttribute('aria-current', 'page');
     link.addEventListener('click', (event) => {
       event.preventDefault();
-      openRoom(recent.roomId, recent.key || ownerKey(recent.roomId));
+      openRoom(recent.roomId, recent.key || ownerKey(recent.roomId), { mode: displayModeFromPath() });
       closeSidebarOnMobile();
     });
 
@@ -323,15 +326,44 @@ function setOwnerKey(roomId, key) {
   }
 }
 
-function roomUrl(roomId, key) {
-  const url = new URL('/app', window.location.origin);
-  url.searchParams.set('room', roomId);
-  if (key) url.searchParams.set('key', key);
-  return url.toString();
+function displayModeFromPath() {
+  const path = window.location.pathname;
+  if (path === '/controller') return 'controller';
+  if (path === '/viewboard') return 'viewboard';
+  return null;
 }
 
-async function openRoom(roomId, key, { retryOnNetworkError = false } = {}) {
-  if (state.display.mode) exitDisplayMode({ restoreFocus: false });
+function routeUrl(roomId, key, mode = null) {
+  const url = new URL(mode ? `/${mode}` : '/app', window.location.origin);
+  if (roomId) url.searchParams.set('room', roomId);
+  if (key) url.searchParams.set('key', key);
+  return url;
+}
+
+function roomUrl(roomId, key) {
+  return routeUrl(roomId, key).toString();
+}
+
+function roomRoute(roomId, key, mode = null) {
+  return routeUrl(roomId, key && !ownerKey(roomId) ? key : null, mode);
+}
+
+function rememberInvite(roomId, key) {
+  const recents = getRecents();
+  if (recents.some((item) => item.roomId === roomId)) return;
+  recents.push({
+    roomId,
+    title: 'Shared list',
+    role: 'shared',
+    updatedAt: new Date().toISOString(),
+    key
+  });
+  recents.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  writeStorage('peek-recents', recents.slice(0, 30));
+}
+
+async function openRoom(roomId, key, { retryOnNetworkError = false, mode = null, updateUrl = true } = {}) {
+  if (state.display.mode) exitDisplayMode({ restoreFocus: false, updateUrl: false });
   const swappingLists = Boolean(state.roomId && state.roomId !== roomId);
   const showEyesLoader = !isLoading && !swappingLists;
   const loadingStartedAt = showEyesLoader ? Date.now() : null;
@@ -345,11 +377,11 @@ async function openRoom(roomId, key, { retryOnNetworkError = false } = {}) {
   state.key = key;
   state.taskFilter = 'all';
   renderSidebar();
-  const url = new URL('/app', window.location.origin);
-  url.searchParams.set('room', roomId);
-  if (key && !ownerKey(roomId)) url.searchParams.set('key', key);
-  if (retryOnNetworkError) history.replaceState({}, '', url);
-  else history.pushState({}, '', url);
+  const url = roomRoute(roomId, key, mode);
+  if (updateUrl) {
+    if (retryOnNetworkError) history.replaceState({}, '', url);
+    else history.pushState({}, '', url);
+  }
   updateDom(() => {
     dashboard.hidden = true;
     workspace.hidden = false;
@@ -379,6 +411,7 @@ async function openRoom(roomId, key, { retryOnNetworkError = false } = {}) {
     renderWorkspace(room);
     saveRecent(room);
     connectSocket();
+    if (mode) await enterDisplayMode(mode, { updateUrl: false, fullscreen: false });
     return true;
   } catch (error) {
     if (retryOnNetworkError && error instanceof TypeError) return false;
@@ -1031,7 +1064,7 @@ byId('createForm').addEventListener('submit', async (event) => {
     setOwnerKey(result.roomId, result.key);
     byId('createDialog').close();
     byId('createForm').reset();
-    await openRoom(result.roomId, result.key);
+    await openRoom(result.roomId, result.key, { mode: displayModeFromPath() });
   } catch (error) {
     showToast(error.message, true);
   } finally {
@@ -1453,12 +1486,13 @@ function closeMoreMenu({ returnFocus = false } = {}) {
   if (returnFocus) byId('moreButton').focus();
 }
 
-async function enterDisplayMode(mode) {
+async function enterDisplayMode(mode, { updateUrl = true, fullscreen = true } = {}) {
   if (!state.room || !state.roomId) {
     showToast('Open a list first to use big screen mode.', true);
     return;
   }
   closeMoreMenu();
+  if (updateUrl) history.pushState({ displayMode: mode }, '', roomRoute(state.roomId, state.key, mode));
   const root = byId('displayMode');
   state.display.mode = mode;
   state.display.filter = 'all';
@@ -1486,7 +1520,7 @@ async function enterDisplayMode(mode) {
   else renderViewboard();
   (mode === 'controller' ? byId('controllerExit') : byId('viewboardExit')).focus({ preventScroll: true });
   const requestFullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
-  if (typeof requestFullscreen === 'function') {
+  if (fullscreen && typeof requestFullscreen === 'function') {
     try {
       await requestFullscreen.call(root, { navigationUI: 'hide' });
       if (state.display.mode !== mode && (document.fullscreenElement || document.webkitFullscreenElement) === root) {
@@ -1499,9 +1533,10 @@ async function enterDisplayMode(mode) {
   }
 }
 
-function exitDisplayMode({ restoreFocus = true } = {}) {
+function exitDisplayMode({ restoreFocus = true, updateUrl = true } = {}) {
   if (!state.display.mode) return;
   state.display.mode = null;
+  if (updateUrl && state.roomId) history.replaceState({}, '', roomRoute(state.roomId, state.key, null));
   state.display.ticker = [];
   state.display.flashes = new Map();
   state.display.lastControllerKey = null;
@@ -1599,32 +1634,62 @@ byId('controllerAddForm').addEventListener('submit', (event) => {
 byId('controllerTaskInput').addEventListener('focus', () => sendActivity('editing the list'));
 
 window.addEventListener('popstate', () => {
+  const mode = displayModeFromPath();
   const params = new URLSearchParams(window.location.search);
   const roomId = params.get('room');
-  if (roomId) openRoom(roomId, params.get('key') || ownerKey(roomId));
-  else showDashboard();
+  const key = roomId ? (params.get('key') || ownerKey(roomId)) : null;
+  if (mode) {
+    if (!roomId) {
+      showDashboard({ mode, updateUrl: false });
+      return;
+    }
+    if (state.roomId === roomId && state.room) {
+      if (state.display.mode !== mode) enterDisplayMode(mode, { updateUrl: false, fullscreen: false });
+      return;
+    }
+    openRoom(roomId, key, { mode, updateUrl: false });
+    return;
+  }
+  if (roomId) {
+    if (state.roomId === roomId && state.room) {
+      if (state.display.mode) exitDisplayMode({ restoreFocus: false, updateUrl: false });
+      return;
+    }
+    openRoom(roomId, key, { updateUrl: false });
+    return;
+  }
+  showDashboard({ updateUrl: false });
 });
 
 async function start() {
   const startedAt = Date.now();
   startLoaderFeedback(startedAt);
   byId('identityButton').textContent = getName();
-  await waitForConnection();
+  const mode = displayModeFromPath();
   const params = new URLSearchParams(window.location.search);
   const roomId = params.get('room');
-  if (roomId) {
-    const key = params.get('key') || ownerKey(roomId);
+  const key = roomId ? (params.get('key') || ownerKey(roomId)) : null;
+  if (mode && roomId) {
     if (key) {
       while (true) {
         await waitForConnection();
-        if (await openRoom(roomId, key, { retryOnNetworkError: true })) break;
+        if (await openRoom(roomId, key, { retryOnNetworkError: true, mode, updateUrl: false })) break;
       }
       finishLoading(startedAt);
       return;
     }
     showToast('This list needs its invite link or the owner key saved in this browser.', true);
   }
-  showDashboard();
+  if (!mode && roomId && key && key !== ownerKey(roomId)) {
+    while (true) {
+      await waitForConnection();
+      if (await openRoom(roomId, key, { retryOnNetworkError: true })) break;
+    }
+    finishLoading(startedAt);
+    return;
+  }
+  if (!mode && roomId && key) rememberInvite(roomId, key);
+  showDashboard({ mode, updateUrl: true, replace: true });
   finishLoading(startedAt);
 }
 

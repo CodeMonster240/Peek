@@ -11,7 +11,18 @@ const state = {
   taskFilter: 'all',
   pointerDrag: null,
   dragSubmitted: false,
-  dragExpectedOrder: null
+  dragExpectedOrder: null,
+  display: {
+    mode: null,
+    filter: 'all',
+    lastTodos: [],
+    lastChatIds: new Set(),
+    flashes: new Map(),
+    heroFlashUntil: 0,
+    ticker: [],
+    lastControllerKey: null,
+    controllerPendingKey: null
+  }
 };
 
 const byId = (id) => document.getElementById(id);
@@ -187,6 +198,7 @@ function formatRelativeDate(value) {
 }
 
 function showDashboard() {
+  if (state.display.mode) exitDisplayMode({ restoreFocus: false });
   closeSocket();
   state.roomId = null;
   state.key = null;
@@ -201,7 +213,7 @@ function showDashboard() {
     workspace.hidden = true;
     dashboard.hidden = false;
     byId('identityButton').hidden = true;
-    byId('connectionLabel').textContent = '';
+    setConnectionLabel('');
     renderRecents();
   });
 }
@@ -317,6 +329,7 @@ function roomUrl(roomId, key) {
 }
 
 async function openRoom(roomId, key, { retryOnNetworkError = false } = {}) {
+  if (state.display.mode) exitDisplayMode({ restoreFocus: false });
   const swappingLists = Boolean(state.roomId && state.roomId !== roomId);
   const showEyesLoader = !isLoading && !swappingLists;
   const loadingStartedAt = showEyesLoader ? Date.now() : null;
@@ -340,7 +353,7 @@ async function openRoom(roomId, key, { retryOnNetworkError = false } = {}) {
     workspace.hidden = false;
     byId('identityButton').hidden = false;
     byId('identityButton').textContent = getName();
-    byId('connectionLabel').textContent = 'Connecting…';
+    setConnectionLabel('Connecting…');
     if (swappingLists) {
       byId('workspaceGrid').setAttribute('aria-busy', 'true');
       byId('workspaceGrid').classList.add('panel-hidden');
@@ -419,95 +432,215 @@ function canEditTask(role, settings = {}) {
   return role === 'owner' || role === 'editor' || (role === 'boss' && settings.allowBossEdit);
 }
 
-function renderTasks(todos) {
-  const list = byId('taskList');
-  list.setAttribute('aria-busy', 'false');
-  const oldPositions = new Map(
-    [...list.children].map((row) => [row.dataset.todoId, row.getBoundingClientRect().top])
+const workspaceTaskView = { list: 'taskList', empty: 'emptyTasks', tabs: 'workspaceTabs', status: 'taskReorderStatus' };
+const controllerTaskView = { list: 'controllerTaskList', empty: 'controllerEmptyTasks', tabs: 'controllerTabs', status: 'controllerReorderStatus' };
+
+function filterTodos(todos, filter = state.taskFilter) {
+  return todos.filter((todo) =>
+    filter === 'all' ||
+    (filter === 'todo' && !todo.done) ||
+    (filter === 'completed' && todo.done)
   );
-  list.replaceChildren();
-  const completedCount = todos.filter((todo) => todo.done).length;
-  const filteredTodos = todos.filter((todo) =>
-    state.taskFilter === 'all' ||
-    (state.taskFilter === 'todo' && !todo.done) ||
-    (state.taskFilter === 'completed' && todo.done)
-  );
-  byId('emptyTasks').hidden = filteredTodos.length > 0;
-  byId('emptyTasks').textContent = todos.length
-    ? state.taskFilter === 'todo' ? 'No tasks to do.' : 'No completed tasks yet.'
-    : 'No tasks yet. A suspiciously quiet start.';
-  const doneCount = todos.filter((todo) => todo.done).length;
-  byId('taskCount').textContent = `${todos.length} ${todos.length === 1 ? 'task' : 'tasks'}`;
-  byId('progressLabel').textContent = todos.length ? `${doneCount} of ${todos.length} done` : '';
-  byId('allTaskCount').textContent = todos.length;
-  byId('todoTaskCount').textContent = todos.length - doneCount;
-  byId('completedTaskCount').textContent = doneCount;
-  for (const tab of document.querySelectorAll('.task-tab')) {
-    const active = tab.dataset.filter === state.taskFilter;
+}
+
+function emptyTasksMessage(todos, filter = state.taskFilter) {
+  if (!todos.length) return 'No tasks yet. A suspiciously quiet start.';
+  return filter === 'todo' ? 'No tasks to do.' : 'No completed tasks yet.';
+}
+
+function renderTaskTabs(view, todos, filter = state.taskFilter) {
+  const root = byId(view.tabs);
+  if (!root) return;
+  const completed = todos.filter((todo) => todo.done).length;
+  const counts = { all: todos.length, todo: todos.length - completed, completed };
+  for (const tab of root.querySelectorAll('.task-tab')) {
+    const active = tab.dataset.filter === filter;
     tab.classList.toggle('is-active', active);
     tab.setAttribute('aria-selected', String(active));
-    if (active) byId('taskList').setAttribute('aria-labelledby', tab.id);
+    const count = tab.querySelector('[data-count]');
+    if (count) count.textContent = counts[tab.dataset.filter] ?? 0;
+    if (active) {
+      if (tab.id) byId(view.list).setAttribute('aria-labelledby', tab.id);
+      else byId(view.list).removeAttribute('aria-labelledby');
+    }
   }
+}
+
+function startRowEdit(row, todo) {
+  if (row.classList.contains('is-editing')) return;
+  row.classList.add('is-editing');
+  const copy = row.querySelector('.task-copy');
+  const originalChildren = [...copy.children];
+  const input = document.createElement('input');
+  input.className = 'task-inline-input';
+  input.value = todo.text;
+  input.maxLength = 240;
+  input.setAttribute('aria-label', `Edit task: ${todo.text}`);
+  const buttons = document.createElement('div');
+  buttons.className = 'task-inline-actions';
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'button button-primary';
+  save.textContent = 'Save';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'button button-secondary';
+  cancel.textContent = 'Cancel';
+  buttons.append(save, cancel);
+  copy.replaceChildren(input, buttons);
+  input.focus();
+  input.select();
+
+  function finish(commit) {
+    if (row.classList.contains('is-editing') === false) return;
+    row.classList.remove('is-editing');
+    const nextText = input.value.trim();
+    if (commit && nextText && nextText !== todo.text) sendSocket({ type: 'todo:edit', todoId: todo.id, text: nextText });
+    copy.replaceChildren(...originalChildren);
+    row.querySelector('.task-edit-button')?.focus({ preventScroll: true });
+    flushControllerPending();
+  }
+
+  save.addEventListener('click', () => finish(true));
+  cancel.addEventListener('click', () => finish(false));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      finish(false);
+    }
+  });
+}
+
+function startRowDeleteConfirm(row, todo, actions) {
+  if (row.classList.contains('is-confirming') || row.classList.contains('is-editing')) return;
+  row.classList.add('is-confirming');
+  const original = [...actions.children];
+  const wrap = document.createElement('div');
+  wrap.className = 'task-confirm';
+  const ask = document.createElement('span');
+  ask.className = 'task-confirm-ask';
+  ask.textContent = 'Remove task?';
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'button task-confirm-remove';
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', `Remove task: ${todo.text}`);
+  const keep = document.createElement('button');
+  keep.type = 'button';
+  keep.className = 'button button-secondary';
+  keep.textContent = 'Keep';
+
+  function close() {
+    row.classList.remove('is-confirming');
+    actions.replaceChildren(...original);
+    actions.querySelector('.task-edit-button')?.focus({ preventScroll: true });
+    flushControllerPending();
+  }
+
+  keep.addEventListener('click', close);
+  remove.addEventListener('click', () => {
+    if (sendSocket({ type: 'todo:delete', todoId: todo.id })) close();
+  });
+  wrap.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  });
+  wrap.append(ask, remove, keep);
+  actions.replaceChildren(wrap);
+  remove.focus();
+}
+
+function buildTaskRow(todo, { mayEdit, reorderable, inlineEdit = false }) {
+  const row = document.createElement('div');
+  row.className = `task-row${todo.done ? ' is-done' : ''}`;
+  row.dataset.todoId = todo.id;
+  row.classList.toggle('is-reorderable', reorderable);
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.className = 'task-check';
+  checkbox.checked = Boolean(todo.done);
+  checkbox.disabled = !mayEdit;
+  checkbox.setAttribute('aria-label', `${todo.done ? 'Mark incomplete' : 'Mark complete'}: ${todo.text}`);
+  checkbox.addEventListener('change', () => sendSocket({ type: 'todo:toggle', todoId: todo.id }));
+
+  const copy = document.createElement('div');
+  copy.className = 'task-copy';
+  const text = document.createElement('span');
+  text.className = 'task-text';
+  text.textContent = todo.text;
+  const author = document.createElement('span');
+  author.className = 'task-author';
+  author.textContent = `Added by ${todo.author || 'someone'}`;
+  copy.append(text, author);
+  row.append(checkbox, copy);
+
+  if (mayEdit) {
+    const actions = document.createElement('div');
+    actions.className = 'task-actions';
+    const dragHandle = document.createElement('button');
+    dragHandle.type = 'button';
+    dragHandle.className = 'task-icon-button task-drag-handle';
+    dragHandle.disabled = !reorderable;
+    dragHandle.setAttribute('aria-label', `Reorder task: ${todo.text}`);
+    dragHandle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
+    dragHandle.setAttribute('aria-description', 'Use the Up and Down arrow keys to reorder this task.');
+    dragHandle.title = reorderable ? 'Drag to reorder' : 'Switch to All Tasks to reorder';
+    dragHandle.innerHTML = '<i data-lucide="grip-vertical" aria-hidden="true"></i>';
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'task-icon-button task-edit-button';
+    edit.title = 'Edit task';
+    edit.innerHTML = '<i data-lucide="pencil" aria-hidden="true"></i>';
+    edit.setAttribute('aria-label', `Edit task: ${todo.text}`);
+    edit.addEventListener('click', () => {
+      if (inlineEdit) {
+        startRowEdit(row, todo);
+        return;
+      }
+      const nextText = window.prompt('Edit this task', todo.text);
+      if (nextText !== null && nextText.trim()) sendSocket({ type: 'todo:edit', todoId: todo.id, text: nextText });
+    });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'task-icon-button task-remove-button';
+    remove.title = 'Remove task';
+    remove.innerHTML = '<i data-lucide="trash-2" aria-hidden="true"></i>';
+    remove.setAttribute('aria-label', `Remove task: ${todo.text}`);
+    remove.addEventListener('click', () => {
+      if (inlineEdit) {
+        startRowDeleteConfirm(row, todo, actions);
+        return;
+      }
+      if (window.confirm(`Remove "${todo.text}" from the list?`)) sendSocket({ type: 'todo:delete', todoId: todo.id });
+    });
+    actions.append(dragHandle, edit, remove);
+    row.appendChild(actions);
+  }
+  return row;
+}
+
+function renderTaskRows(view, todos, { animate = true, inlineEdit = false, filter = state.taskFilter } = {}) {
+  const list = byId(view.list);
+  const empty = byId(view.empty);
+  list.setAttribute('aria-busy', 'false');
+  const oldPositions = animate
+    ? new Map([...list.children].map((row) => [row.dataset.todoId, row.getBoundingClientRect().top]))
+    : new Map();
+  list.replaceChildren();
+  const filteredTodos = filterTodos(todos, filter);
+  empty.hidden = filteredTodos.length > 0;
+  empty.textContent = emptyTasksMessage(todos, filter);
   const mayEdit = canEditTask(state.role, state.room?.settings);
+  const reorderable = mayEdit && filter === 'all' && todos.length > 1;
 
   for (const todo of filteredTodos) {
-    const row = document.createElement('div');
-    row.className = `task-row${todo.done ? ' is-done' : ''}`;
-    row.dataset.todoId = todo.id;
-    row.classList.toggle('is-reorderable', mayEdit && state.taskFilter === 'all' && todos.length > 1);
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.className = 'task-check';
-    checkbox.checked = Boolean(todo.done);
-    checkbox.disabled = !mayEdit;
-    checkbox.setAttribute('aria-label', `${todo.done ? 'Mark incomplete' : 'Mark complete'}: ${todo.text}`);
-    checkbox.addEventListener('change', () => sendSocket({ type: 'todo:toggle', todoId: todo.id }));
-
-    const copy = document.createElement('div');
-    copy.className = 'task-copy';
-    const text = document.createElement('span');
-    text.className = 'task-text';
-    text.textContent = todo.text;
-    const author = document.createElement('span');
-    author.className = 'task-author';
-    author.textContent = `Added by ${todo.author || 'someone'}`;
-    copy.append(text, author);
-    row.append(checkbox, copy);
-
-    if (mayEdit) {
-      const actions = document.createElement('div');
-      actions.className = 'task-actions';
-      const dragHandle = document.createElement('button');
-      dragHandle.type = 'button';
-      dragHandle.className = 'task-icon-button task-drag-handle';
-      dragHandle.disabled = state.taskFilter !== 'all' || todos.length < 2;
-      dragHandle.setAttribute('aria-label', `Reorder task: ${todo.text}`);
-      dragHandle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
-      dragHandle.setAttribute('aria-description', 'Use the Up and Down arrow keys to reorder this task.');
-      dragHandle.title = dragHandle.disabled ? 'Switch to All Tasks to reorder' : 'Drag to reorder';
-      dragHandle.innerHTML = '<i data-lucide="grip-vertical" aria-hidden="true"></i>';
-      const edit = document.createElement('button');
-      edit.type = 'button';
-      edit.className = 'task-icon-button';
-      edit.title = 'Edit task';
-      edit.innerHTML = '<i data-lucide="pencil" aria-hidden="true"></i>';
-      edit.setAttribute('aria-label', `Edit task: ${todo.text}`);
-      edit.addEventListener('click', () => {
-        const nextText = window.prompt('Edit this task', todo.text);
-        if (nextText !== null && nextText.trim()) sendSocket({ type: 'todo:edit', todoId: todo.id, text: nextText });
-      });
-      const remove = document.createElement('button');
-      remove.type = 'button';
-      remove.className = 'task-icon-button';
-      remove.title = 'Remove task';
-      remove.innerHTML = '<i data-lucide="trash-2" aria-hidden="true"></i>';
-      remove.setAttribute('aria-label', `Remove task: ${todo.text}`);
-      remove.addEventListener('click', () => {
-        if (window.confirm(`Remove "${todo.text}" from the list?`)) sendSocket({ type: 'todo:delete', todoId: todo.id });
-      });
-      actions.append(dragHandle, edit, remove);
-      row.appendChild(actions);
-    }
+    const row = buildTaskRow(todo, { mayEdit, reorderable, inlineEdit });
     list.appendChild(row);
     const oldTop = oldPositions.get(todo.id);
     if (oldTop !== undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -521,6 +654,14 @@ function renderTasks(todos) {
     }
   }
   renderIcons();
+}
+
+function renderTasks(todos) {
+  const completedCount = todos.filter((todo) => todo.done).length;
+  byId('taskCount').textContent = `${todos.length} ${todos.length === 1 ? 'task' : 'tasks'}`;
+  byId('progressLabel').textContent = todos.length ? `${completedCount} of ${todos.length} done` : '';
+  renderTaskTabs(workspaceTaskView, todos);
+  renderTaskRows(workspaceTaskView, todos);
 }
 
 function showTaskSkeletons() {
@@ -548,22 +689,104 @@ function reorderTodoIds(todoIds, draggedId, targetId, afterTarget) {
   return ids;
 }
 
-byId('taskList').addEventListener('keydown', (event) => {
-  const handle = event.target.closest('.task-drag-handle');
-  if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
-  event.preventDefault();
-  const row = handle.closest('.task-row');
-  const sourceId = row.dataset.todoId;
-  const currentIds = state.room.todos.map((todo) => todo.id);
-  const sourceIndex = currentIds.indexOf(sourceId);
-  const moveDown = event.key === 'ArrowDown';
-  const targetIndex = sourceIndex + (moveDown ? 1 : -1);
-  if (targetIndex < 0 || targetIndex >= currentIds.length) return;
-  const nextOrder = reorderTodoIds(currentIds, sourceId, currentIds[targetIndex], moveDown);
-  if (nextOrder && sendSocket({ type: 'todo:reorder', todoIds: nextOrder })) {
-    byId('taskReorderStatus').textContent = `Reorder requested for ${row.querySelector('.task-text').textContent}.`;
-  }
-});
+function attachTaskListInteractions(view) {
+  const list = byId(view.list);
+  const status = byId(view.status);
+  if (!list || !status) return;
+
+  list.addEventListener('keydown', (event) => {
+    const handle = event.target.closest('.task-drag-handle');
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    const row = handle.closest('.task-row');
+    const sourceId = row.dataset.todoId;
+    const currentIds = state.room.todos.map((todo) => todo.id);
+    const sourceIndex = currentIds.indexOf(sourceId);
+    const moveDown = event.key === 'ArrowDown';
+    const targetIndex = sourceIndex + (moveDown ? 1 : -1);
+    if (targetIndex < 0 || targetIndex >= currentIds.length) return;
+    const nextOrder = reorderTodoIds(currentIds, sourceId, currentIds[targetIndex], moveDown);
+    if (nextOrder && sendSocket({ type: 'todo:reorder', todoIds: nextOrder })) {
+      status.textContent = `Reorder requested for ${row.querySelector('.task-text').textContent}.`;
+    }
+  });
+
+  list.addEventListener('pointerdown', (event) => {
+    const row = event.target.closest('.task-row');
+    const handle = event.target.closest('.task-drag-handle');
+    if (!row || !row.classList.contains('is-reorderable') || state.dragSubmitted) return;
+    if (row.classList.contains('is-editing') || row.classList.contains('is-confirming')) return;
+    if (event.button !== 0 || !event.isPrimary) return;
+    if (event.target.closest('button, input') && !handle) return;
+    if (event.pointerType === 'touch' && !handle) return;
+
+    event.preventDefault();
+    state.pointerDrag = {
+      pointerId: event.pointerId,
+      row,
+      list,
+      startX: event.clientX,
+      startY: event.clientY,
+      started: false
+    };
+    list.setPointerCapture(event.pointerId);
+  });
+
+  list.addEventListener('pointermove', (event) => {
+    const drag = state.pointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId || drag.list !== list) return;
+    if (!drag.row.isConnected) {
+      state.pointerDrag = null;
+      if (list.hasPointerCapture(event.pointerId)) list.releasePointerCapture(event.pointerId);
+      return;
+    }
+    const deltaX = event.clientX - drag.startX;
+    const deltaY = event.clientY - drag.startY;
+    if (!drag.started) {
+      if (Math.abs(deltaY) < 6 || Math.abs(deltaY) <= Math.abs(deltaX)) return;
+      drag.started = true;
+      drag.row.classList.add('is-dragging');
+    }
+    event.preventDefault();
+    moveTaskRowByPointer(list, drag.row, event.clientY);
+  });
+
+  list.addEventListener('pointerup', (event) => {
+    const drag = state.pointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId || drag.list !== list) return;
+    if (drag.started && drag.row.isConnected && state.room) {
+      const todoIds = [...list.querySelectorAll('.task-row')].map((row) => row.dataset.todoId);
+      const originalIds = state.room.todos.map((todo) => todo.id);
+      if (todoIds.join(',') !== originalIds.join(',')) {
+        state.dragSubmitted = sendSocket({ type: 'todo:reorder', todoIds });
+        if (state.dragSubmitted) {
+          state.dragExpectedOrder = todoIds;
+          status.textContent = 'Task order updated.';
+        } else {
+          renderTaskViews();
+        }
+      }
+    }
+    drag.row.classList.remove('is-dragging');
+    state.pointerDrag = null;
+    if (list.hasPointerCapture(event.pointerId)) list.releasePointerCapture(event.pointerId);
+  });
+
+  list.addEventListener('pointercancel', (event) => {
+    const drag = state.pointerDrag;
+    if (!drag || drag.pointerId !== event.pointerId || drag.list !== list) return;
+    state.pointerDrag = null;
+    if (drag.started && state.room) renderTaskViews();
+  });
+}
+
+function renderTaskViews() {
+  renderTasks(state.room?.todos || []);
+  if (state.display.mode === 'controller') renderController({ preserveFocus: true });
+}
+
+attachTaskListInteractions(workspaceTaskView);
+attachTaskListInteractions(controllerTaskView);
 
 function moveTaskRowByPointer(list, draggedRow, clientY) {
   const rows = [...list.querySelectorAll('.task-row')].filter((row) => row !== draggedRow);
@@ -585,76 +808,6 @@ function moveTaskRowByPointer(list, draggedRow, clientY) {
     }
   }
 }
-
-byId('taskList').addEventListener('pointerdown', (event) => {
-  const row = event.target.closest('.task-row');
-  const handle = event.target.closest('.task-drag-handle');
-  if (!row || !row.classList.contains('is-reorderable') || state.dragSubmitted) return;
-  if (event.button !== 0 || !event.isPrimary) return;
-  if (event.target.closest('button, input') && !handle) return;
-  if (event.pointerType === 'touch' && !handle) return;
-
-  event.preventDefault();
-  state.pointerDrag = {
-    pointerId: event.pointerId,
-    row,
-    startX: event.clientX,
-    startY: event.clientY,
-    started: false
-  };
-  byId('taskList').setPointerCapture(event.pointerId);
-});
-
-byId('taskList').addEventListener('pointermove', (event) => {
-  const drag = state.pointerDrag;
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  if (!drag.row.isConnected) {
-    state.pointerDrag = null;
-    if (byId('taskList').hasPointerCapture(event.pointerId)) {
-      byId('taskList').releasePointerCapture(event.pointerId);
-    }
-    return;
-  }
-  const deltaX = event.clientX - drag.startX;
-  const deltaY = event.clientY - drag.startY;
-  if (!drag.started) {
-    if (Math.abs(deltaY) < 6 || Math.abs(deltaY) <= Math.abs(deltaX)) return;
-    drag.started = true;
-    drag.row.classList.add('is-dragging');
-  }
-  event.preventDefault();
-  moveTaskRowByPointer(byId('taskList'), drag.row, event.clientY);
-});
-
-byId('taskList').addEventListener('pointerup', (event) => {
-  const drag = state.pointerDrag;
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  if (drag.started && drag.row.isConnected && state.room) {
-    const todoIds = [...byId('taskList').querySelectorAll('.task-row')].map((row) => row.dataset.todoId);
-    const originalIds = state.room.todos.map((todo) => todo.id);
-    if (todoIds.join(',') !== originalIds.join(',')) {
-      state.dragSubmitted = sendSocket({ type: 'todo:reorder', todoIds });
-      if (state.dragSubmitted) {
-        state.dragExpectedOrder = todoIds;
-        byId('taskReorderStatus').textContent = 'Task order updated.';
-      } else {
-        renderTasks(state.room.todos);
-      }
-    }
-  }
-  drag.row.classList.remove('is-dragging');
-  state.pointerDrag = null;
-  if (byId('taskList').hasPointerCapture(event.pointerId)) {
-    byId('taskList').releasePointerCapture(event.pointerId);
-  }
-});
-
-byId('taskList').addEventListener('pointercancel', (event) => {
-  const drag = state.pointerDrag;
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  state.pointerDrag = null;
-  if (drag.started && state.room) renderTasks(state.room.todos);
-});
 
 function renderChat(messages) {
   const log = byId('chatLog');
@@ -725,7 +878,7 @@ function connectSocket() {
   const socket = new WebSocket(`${protocol}//${window.location.host}`);
   state.socket = socket;
   socket.addEventListener('open', () => {
-    byId('connectionLabel').textContent = 'Live';
+    setConnectionLabel('Live');
     socket.send(JSON.stringify({
       type: 'join',
       roomId: state.roomId,
@@ -747,7 +900,7 @@ function connectSocket() {
       if (state.dragSubmitted && state.room) {
         state.dragSubmitted = false;
         state.dragExpectedOrder = null;
-        renderTasks(state.room.todos);
+        renderTaskViews();
       }
       return;
     }
@@ -758,17 +911,18 @@ function connectSocket() {
       }
       renderWorkspace(payload);
       saveRecent(payload);
+      syncDisplay(payload);
     }
   });
   socket.addEventListener('close', () => {
     if (state.socket !== socket) return;
-    byId('connectionLabel').textContent = 'Reconnecting…';
+    setConnectionLabel('Reconnecting…');
     state.reconnectTimer = setTimeout(() => {
       if (state.roomId) connectSocket();
     }, 1400);
   });
   socket.addEventListener('error', () => {
-    byId('connectionLabel').textContent = 'Connection issue';
+    setConnectionLabel('Connection issue');
   });
 }
 
@@ -827,23 +981,31 @@ byId('sidebarToggle').addEventListener('click', () => {
 });
 byId('sidebarScrim').addEventListener('click', () => setSidebarCollapsed(true));
 
-for (const tab of document.querySelectorAll('.task-tab')) {
-  tab.addEventListener('click', () => {
-    state.taskFilter = tab.dataset.filter;
-    renderTasks(state.room?.todos || []);
-  });
-  tab.addEventListener('keydown', (event) => {
-    const tabs = [...document.querySelectorAll('.task-tab')];
-    const currentIndex = tabs.indexOf(tab);
-    const nextIndex = event.key === 'ArrowRight'
-      ? (currentIndex + 1) % tabs.length
-      : event.key === 'ArrowLeft' ? (currentIndex - 1 + tabs.length) % tabs.length : -1;
-    if (nextIndex < 0) return;
-    event.preventDefault();
-    tabs[nextIndex].focus();
-    tabs[nextIndex].click();
-  });
+function wireTaskTabs(root, setFilter) {
+  if (!root) return;
+  for (const tab of root.querySelectorAll('.task-tab')) {
+    tab.addEventListener('click', () => setFilter(tab.dataset.filter));
+    tab.addEventListener('keydown', (event) => {
+      const tabs = [...root.querySelectorAll('.task-tab')];
+      const currentIndex = tabs.indexOf(tab);
+      const nextIndex = event.key === 'ArrowRight'
+        ? (currentIndex + 1) % tabs.length
+        : event.key === 'ArrowLeft' ? (currentIndex - 1 + tabs.length) % tabs.length : -1;
+      if (nextIndex < 0) return;
+      event.preventDefault();
+      tabs[nextIndex].focus();
+      tabs[nextIndex].click();
+    });
+  }
 }
+wireTaskTabs(byId('workspaceTabs'), (filter) => {
+  state.taskFilter = filter;
+  renderTaskViews();
+});
+wireTaskTabs(byId('controllerTabs'), (filter) => {
+  state.display.filter = filter;
+  renderController();
+});
 
 byId('createForm').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1006,6 +1168,422 @@ byId('identityForm').addEventListener('submit', (event) => {
     byId('identityDialog').close();
   });
 });
+
+function setConnectionLabel(text) {
+  byId('connectionLabel').textContent = text;
+  for (const id of ['controllerConnection', 'viewboardConnection']) {
+    const label = byId(id);
+    if (label) label.textContent = text;
+  }
+}
+
+function clipText(text, limit = 64) {
+  const value = String(text || '');
+  return value.length > limit ? `${value.slice(0, limit - 1)}…` : value;
+}
+
+function describeTodoChanges(previousTodos, nextTodos) {
+  const previousById = new Map(previousTodos.map((todo) => [todo.id, todo]));
+  const nextIds = new Set(nextTodos.map((todo) => todo.id));
+  const changes = [];
+  for (const todo of nextTodos) {
+    const previous = previousById.get(todo.id);
+    if (!previous) {
+      changes.push({ type: 'added', todo });
+      continue;
+    }
+    if (!previous.done && todo.done) changes.push({ type: 'completed', todo });
+    else if (previous.done && !todo.done) changes.push({ type: 'reopened', todo });
+    if (previous.text !== todo.text) changes.push({ type: 'edited', todo });
+  }
+  for (const previous of previousTodos) {
+    if (!nextIds.has(previous.id)) changes.push({ type: 'removed', todo: previous });
+  }
+  return changes;
+}
+
+function describeChangeText(change) {
+  const text = clipText(change.todo.text);
+  if (change.type === 'added') return `Task added: ${text}`;
+  if (change.type === 'completed') return `Checked off: ${text}`;
+  if (change.type === 'reopened') return `Reopened: ${text}`;
+  if (change.type === 'edited') return `Edited: ${text}`;
+  return `Removed: ${text}`;
+}
+
+function renderTicker() {
+  const root = byId('viewboardTicker');
+  if (!root) return;
+  root.replaceChildren();
+  if (state.display.mode !== 'viewboard') return;
+  for (const note of state.display.ticker) {
+    const chip = document.createElement('div');
+    chip.className = `ticker-chip${note.kind === 'chat' ? ' is-chat' : ''}`;
+    chip.textContent = note.text;
+    root.appendChild(chip);
+  }
+}
+
+function pushTickerNote(text, kind = 'todo') {
+  const note = { id: `${Date.now()}-${Math.random()}`, text, kind };
+  state.display.ticker.push(note);
+  if (state.display.ticker.length > 3) state.display.ticker.splice(0, state.display.ticker.length - 3);
+  renderTicker();
+  setTimeout(() => {
+    state.display.ticker = state.display.ticker.filter((item) => item.id !== note.id);
+    renderTicker();
+  }, 6500);
+}
+
+function controllerDataKey(room) {
+  return JSON.stringify([room.title || '', room.role || '', room.settings || null, room.todos || []]);
+}
+
+function getControllerFocus() {
+  const active = document.activeElement;
+  const row = active?.closest?.('#controllerTaskList .task-row');
+  if (!row) return null;
+  const selector = active.classList.contains('task-check') ? '.task-check'
+    : active.classList.contains('task-drag-handle') ? '.task-drag-handle'
+      : active.classList.contains('task-edit-button') ? '.task-edit-button'
+        : active.classList.contains('task-remove-button') ? '.task-remove-button' : null;
+  return selector ? { todoId: row.dataset.todoId, selector } : null;
+}
+
+function restoreControllerFocus(info) {
+  if (!info) return;
+  const list = byId('controllerTaskList');
+  const row = [...list.querySelectorAll('.task-row')].find((item) => item.dataset.todoId === info.todoId);
+  const target = row?.querySelector(info.selector);
+  if (target && !target.disabled) target.focus({ preventScroll: true });
+  else list.focus({ preventScroll: true });
+}
+
+function flushControllerPending() {
+  if (state.display.mode !== 'controller') return false;
+  const pendingKey = state.display.controllerPendingKey;
+  if (!pendingKey || pendingKey === state.display.lastControllerKey) return false;
+  if (byId('controllerTaskList').querySelector('.task-row.is-editing, .task-row.is-confirming')) return false;
+  state.display.lastControllerKey = pendingKey;
+  state.display.controllerPendingKey = null;
+  renderController({ preserveFocus: true });
+  return true;
+}
+
+function syncDisplay(payload) {
+  if (!state.display.mode || !state.room || !payload) return;
+  const nextTodos = payload.todos || [];
+  const previousTodos = state.display.lastTodos;
+  const previousChatIds = state.display.lastChatIds;
+  const chat = payload.chat || [];
+  const newMessages = chat.filter((message) => !previousChatIds.has(message.id));
+  state.display.lastTodos = nextTodos.map((todo) => ({ ...todo }));
+  state.display.lastChatIds = new Set(chat.map((message) => message.id));
+
+  if (state.display.mode === 'controller') {
+    const key = controllerDataKey(payload);
+    if (key === state.display.lastControllerKey) return;
+    if (byId('controllerTaskList').querySelector('.task-row.is-editing, .task-row.is-confirming')) {
+      state.display.controllerPendingKey = key;
+      return;
+    }
+    state.display.lastControllerKey = key;
+    state.display.controllerPendingKey = null;
+    renderController({ preserveFocus: true });
+    return;
+  }
+
+  const changes = describeTodoChanges(previousTodos, nextTodos);
+  const orderChanged = previousTodos.length === nextTodos.length &&
+    previousTodos.some((todo, index) => todo.id !== nextTodos[index]?.id);
+  if (!changes.length && !orderChanged && !newMessages.length) return;
+
+  const now = Date.now();
+  const flashUntil = now + 2600;
+  const previousCurrent = previousTodos.find((todo) => !todo.done)?.id || null;
+  const nextCurrent = nextTodos.find((todo) => !todo.done)?.id || null;
+  const boardChanged = changes.length > 0 || orderChanged;
+  if (boardChanged) {
+    for (const change of changes) {
+      if (change.type !== 'removed') state.display.flashes.set(change.todo.id, flashUntil);
+      pushTickerNote(describeChangeText(change));
+    }
+    if (orderChanged && !changes.length) pushTickerNote('List reordered');
+    const heroAffected = changes.some((change) => change.todo.id === previousCurrent || change.todo.id === nextCurrent);
+    if (heroAffected || previousCurrent !== nextCurrent) state.display.heroFlashUntil = flashUntil;
+    for (const [id, expires] of state.display.flashes) {
+      if (expires <= now) state.display.flashes.delete(id);
+    }
+  }
+  for (const message of newMessages.slice(-2)) {
+    pushTickerNote(`${message.user}: ${clipText(message.text)}`, 'chat');
+  }
+  if (boardChanged) renderViewboard();
+}
+
+function renderController({ preserveFocus = false } = {}) {
+  const room = state.room;
+  if (!room) return;
+  const todoFocus = preserveFocus ? getControllerFocus() : null;
+  const todos = room.todos || [];
+  const completed = todos.filter((todo) => todo.done).length;
+  byId('controllerTitle').textContent = room.title || 'Untitled list';
+  byId('controllerCount').textContent = `${todos.length} ${todos.length === 1 ? 'task' : 'tasks'}`;
+  byId('controllerProgress').textContent = todos.length ? `${completed} of ${todos.length} done` : '';
+  byId('controllerAddForm').hidden = !canAddTask(room.role, room.settings);
+  renderTaskTabs(controllerTaskView, todos, state.display.filter);
+  renderTaskRows(controllerTaskView, todos, { animate: false, inlineEdit: true, filter: state.display.filter });
+  restoreControllerFocus(todoFocus);
+}
+
+function buildBoardItem(todo, { index = null, done = false } = {}) {
+  const item = document.createElement('li');
+  item.className = `board-item${done ? ' is-done' : ''}`;
+  item.dataset.todoId = todo.id;
+  if ((state.display.flashes.get(todo.id) || 0) > Date.now()) item.classList.add('is-flash');
+  const marker = document.createElement('span');
+  marker.className = 'board-marker';
+  marker.setAttribute('aria-hidden', 'true');
+  if (done) marker.innerHTML = '<i data-lucide="check"></i>';
+  else marker.textContent = String(index ?? '');
+  const copy = document.createElement('div');
+  copy.className = 'board-copy';
+  const text = document.createElement('span');
+  text.className = 'board-text';
+  text.textContent = todo.text;
+  const author = document.createElement('span');
+  author.className = 'board-author';
+  author.textContent = `Added by ${todo.author || 'someone'}`;
+  copy.append(text, author);
+  item.append(marker, copy);
+  return item;
+}
+
+function renderViewboard() {
+  const room = state.room;
+  if (!room) return;
+  const todos = room.todos || [];
+  const open = todos.filter((todo) => !todo.done);
+  const done = todos.filter((todo) => todo.done);
+  const current = open[0] || null;
+  const upNext = open.slice(1);
+  const percent = todos.length ? Math.round((done.length / todos.length) * 100) : 0;
+
+  byId('viewboardTitle').textContent = room.title || 'Untitled list';
+  byId('viewboardProgressText').textContent = todos.length ? `${done.length} of ${todos.length} done` : 'No tasks yet';
+  const progress = byId('viewboardProgress');
+  progress.setAttribute('aria-valuenow', String(percent));
+  progress.setAttribute('aria-valuetext', `${done.length} of ${todos.length} tasks done`);
+  byId('viewboardProgressBar').style.width = `${percent}%`;
+
+  const nowCard = byId('viewboardNow');
+  nowCard.classList.toggle('is-flash', state.display.heroFlashUntil > Date.now());
+  byId('viewboardNowLabel').textContent = current ? 'Task now' : todos.length ? 'All done' : 'Task now';
+  const nowText = byId('viewboardNowText');
+  const currentText = current ? current.text : '';
+  nowText.textContent = current
+    ? current.text
+    : todos.length ? 'Every task is checked off.' : 'Nothing on the list yet.';
+  nowText.classList.toggle('is-medium', currentText.length > 48 && currentText.length <= 110);
+  nowText.classList.toggle('is-long', currentText.length > 110);
+  nowText.classList.toggle('is-empty', !current);
+  byId('viewboardNowMeta').textContent = current
+    ? `Added by ${current.author || 'someone'} · 1 of ${open.length} open`
+    : '';
+
+  const upNextList = byId('viewboardUpNext');
+  upNextList.replaceChildren();
+  for (const [index, todo] of upNext.entries()) {
+    upNextList.appendChild(buildBoardItem(todo, { index: index + 2 }));
+  }
+  const upNextEmpty = byId('viewboardUpNextEmpty');
+  upNextEmpty.hidden = upNext.length > 0;
+  upNextEmpty.textContent = current
+    ? 'Nothing else waiting.'
+    : todos.length ? 'Everything is checked off.' : 'New tasks will show up here.';
+  byId('viewboardUpNextCount').textContent = upNext.length ? String(upNext.length) : '';
+
+  const doneList = byId('viewboardDone');
+  doneList.replaceChildren();
+  for (const todo of done) doneList.appendChild(buildBoardItem(todo, { done: true }));
+  byId('viewboardDoneEmpty').hidden = done.length > 0;
+  byId('viewboardDoneCount').textContent = done.length ? String(done.length) : '';
+
+  renderTicker();
+  renderIcons();
+}
+
+function updateDisplayMenuState() {
+  const ready = Boolean(state.room && state.roomId);
+  for (const item of byId('moreMenu').querySelectorAll('[data-display-mode]')) item.disabled = !ready;
+  byId('moreMenuHint').hidden = ready;
+}
+
+function openMoreMenu() {
+  updateDisplayMenuState();
+  const menu = byId('moreMenu');
+  menu.hidden = false;
+  byId('moreButton').setAttribute('aria-expanded', 'true');
+  const first = menu.querySelector('.topbar-menu-item:not(:disabled)');
+  if (first) {
+    first.focus();
+  } else {
+    menu.tabIndex = -1;
+    menu.focus();
+  }
+}
+
+function closeMoreMenu({ returnFocus = false } = {}) {
+  const menu = byId('moreMenu');
+  if (menu.hidden) return;
+  menu.hidden = true;
+  byId('moreButton').setAttribute('aria-expanded', 'false');
+  if (returnFocus) byId('moreButton').focus();
+}
+
+async function enterDisplayMode(mode) {
+  if (!state.room || !state.roomId) {
+    showToast('Open a list first to use big screen mode.', true);
+    return;
+  }
+  closeMoreMenu();
+  const root = byId('displayMode');
+  state.display.mode = mode;
+  state.display.filter = 'all';
+  state.display.lastControllerKey = mode === 'controller' ? controllerDataKey(state.room) : null;
+  state.display.controllerPendingKey = null;
+  state.display.lastTodos = (state.room.todos || []).map((todo) => ({ ...todo }));
+  state.display.lastChatIds = new Set((state.room.chat || []).map((message) => message.id));
+  state.display.flashes = new Map();
+  state.display.heroFlashUntil = 0;
+  state.display.ticker = [];
+  root.setAttribute('aria-label', mode === 'controller' ? 'Controller' : 'Viewboard');
+  byId('displayController').hidden = mode !== 'controller';
+  byId('displayViewboard').hidden = mode !== 'viewboard';
+  root.appendChild(toast);
+  root.hidden = false;
+  document.body.classList.add('display-active');
+  const topbar = document.querySelector('.topbar');
+  topbar.inert = true;
+  topbar.setAttribute('aria-hidden', 'true');
+  appShell.inert = true;
+  appShell.setAttribute('aria-hidden', 'true');
+  setConnectionLabel(byId('connectionLabel').textContent || 'Live');
+  if (mode === 'controller') renderController();
+  else renderViewboard();
+  (mode === 'controller' ? byId('controllerExit') : byId('viewboardExit')).focus({ preventScroll: true });
+  const requestFullscreen = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (typeof requestFullscreen === 'function') {
+    try {
+      await requestFullscreen.call(root, { navigationUI: 'hide' });
+      if (state.display.mode !== mode && (document.fullscreenElement || document.webkitFullscreenElement) === root) {
+        const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+        if (typeof exitFullscreen === 'function') await exitFullscreen.call(document);
+      }
+    } catch {
+      // The overlay still covers the screen when fullscreen is not available.
+    }
+  }
+}
+
+function exitDisplayMode({ restoreFocus = true } = {}) {
+  if (!state.display.mode) return;
+  state.display.mode = null;
+  state.display.ticker = [];
+  state.display.flashes = new Map();
+  state.display.lastControllerKey = null;
+  state.display.controllerPendingKey = null;
+  byId('displayMode').hidden = true;
+  if (toast.parentElement === byId('displayMode')) document.body.appendChild(toast);
+  toast.classList.remove('is-visible');
+  document.body.classList.remove('display-active');
+  const topbar = document.querySelector('.topbar');
+  topbar.inert = false;
+  topbar.removeAttribute('aria-hidden');
+  appShell.inert = false;
+  appShell.removeAttribute('aria-hidden');
+  const restoreFocusNow = () => {
+    if (restoreFocus) byId('moreButton').focus({ preventScroll: true });
+  };
+  if (document.fullscreenElement || document.webkitFullscreenElement) {
+    const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+    if (typeof exitFullscreen === 'function') {
+      Promise.resolve(exitFullscreen.call(document)).then(restoreFocusNow).catch(restoreFocusNow);
+    } else {
+      restoreFocusNow();
+    }
+  } else {
+    restoreFocusNow();
+  }
+}
+
+function handleFullscreenChange() {
+  if (!state.display.mode) return;
+  if (!(document.fullscreenElement || document.webkitFullscreenElement)) exitDisplayMode();
+}
+
+document.addEventListener('fullscreenchange', handleFullscreenChange);
+document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (!byId('moreMenu').hidden) {
+    closeMoreMenu({ returnFocus: true });
+    return;
+  }
+  if (!state.display.mode) return;
+  event.preventDefault();
+  exitDisplayMode();
+});
+
+byId('moreButton').addEventListener('click', () => {
+  if (byId('moreMenu').hidden) openMoreMenu();
+  else closeMoreMenu();
+});
+for (const item of byId('moreMenu').querySelectorAll('[data-display-mode]')) {
+  item.addEventListener('click', () => enterDisplayMode(item.dataset.displayMode));
+}
+byId('moreMenu').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeMoreMenu({ returnFocus: true });
+    return;
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+  const items = [...byId('moreMenu').querySelectorAll('.topbar-menu-item:not(:disabled)')];
+  if (!items.length) return;
+  event.preventDefault();
+  const currentIndex = items.indexOf(document.activeElement);
+  let nextIndex = event.key === 'ArrowDown' ? currentIndex + 1
+    : event.key === 'ArrowUp' ? currentIndex - 1
+      : event.key === 'Home' ? 0 : items.length - 1;
+  if (nextIndex < 0) nextIndex = items.length - 1;
+  if (nextIndex >= items.length) nextIndex = 0;
+  items[nextIndex].focus();
+});
+byId('moreMenu').addEventListener('focusout', () => {
+  window.setTimeout(() => {
+    const menu = byId('moreMenu');
+    if (menu.hidden) return;
+    if (menu.contains(document.activeElement) || document.activeElement === byId('moreButton')) return;
+    closeMoreMenu();
+  }, 0);
+});
+document.addEventListener('pointerdown', (event) => {
+  if (byId('moreMenu').hidden) return;
+  if (event.target.closest('#moreMenu') || event.target.closest('#moreButton')) return;
+  closeMoreMenu();
+});
+
+byId('controllerExit').addEventListener('click', () => exitDisplayMode());
+byId('viewboardExit').addEventListener('click', () => exitDisplayMode());
+byId('controllerAddForm').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = byId('controllerTaskInput');
+  if (!input.value.trim()) return;
+  if (sendSocket({ type: 'todo:add', text: input.value })) input.value = '';
+});
+byId('controllerTaskInput').addEventListener('focus', () => sendActivity('editing the list'));
 
 window.addEventListener('popstate', () => {
   const params = new URLSearchParams(window.location.search);

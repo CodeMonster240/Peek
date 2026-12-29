@@ -51,6 +51,23 @@
       <div class="topbar-actions">
         <span class="connection-label" id="connectionLabel"></span>
         <button class="button button-quiet" id="identityButton" type="button" hidden></button>
+        <button class="topbar-more" id="moreButton" type="button" aria-label="More options" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu">
+          <i data-lucide="ellipsis-vertical" aria-hidden="true"></i>
+        </button>
+        <div class="topbar-menu" id="moreMenu" role="menu" aria-labelledby="moreButton" hidden>
+          <p class="topbar-menu-label" id="bigScreenLabel">Big screen</p>
+          <div class="topbar-menu-group" role="group" aria-labelledby="bigScreenLabel">
+            <button class="topbar-menu-item" type="button" role="menuitem" data-display-mode="controller">
+              <span class="menu-item-icon" aria-hidden="true"><i data-lucide="monitor"></i></span>
+              <span class="menu-item-copy"><strong>Controller</strong><small>Run the list fullscreen. Add, check, edit, and reorder tasks.</small></span>
+            </button>
+            <button class="topbar-menu-item" type="button" role="menuitem" data-display-mode="viewboard">
+              <span class="menu-item-icon" aria-hidden="true"><i data-lucide="tv"></i></span>
+              <span class="menu-item-copy"><strong>Viewboard</strong><small>A read-only display for TVs and tablets.</small></span>
+            </button>
+          </div>
+          <p class="topbar-menu-hint" id="moreMenuHint" hidden>Open a list to use big screen mode.</p>
+        </div>
       </div>
     </header>
 
@@ -104,10 +121,10 @@
               </div>
               <span class="progress-label" id="progressLabel"></span>
             </div>
-            <div class="task-tabs" role="tablist" aria-label="Filter tasks">
-              <button class="task-tab is-active" id="allTasksTab" type="button" role="tab" aria-selected="true" aria-controls="taskList" data-filter="all">All Tasks <span id="allTaskCount">0</span></button>
-              <button class="task-tab" id="todoTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="todo">To Do <span id="todoTaskCount">0</span></button>
-              <button class="task-tab" id="completedTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="completed">Completed <span id="completedTaskCount">0</span></button>
+            <div class="task-tabs" id="workspaceTabs" role="tablist" aria-label="Filter tasks">
+              <button class="task-tab is-active" id="allTasksTab" type="button" role="tab" aria-selected="true" aria-controls="taskList" data-filter="all">All Tasks <span data-count>0</span></button>
+              <button class="task-tab" id="todoTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="todo">To Do <span data-count>0</span></button>
+              <button class="task-tab" id="completedTasksTab" type="button" role="tab" aria-selected="false" aria-controls="taskList" data-filter="completed">Completed <span data-count>0</span></button>
             </div>
             <form class="add-task" id="addTaskForm" hidden>
               <label class="sr-only" for="taskInput">Add a task</label>
@@ -230,6 +247,73 @@
         <button class="button button-primary dialog-submit" type="submit">Save name</button>
       </form>
     </dialog>
+
+    <div class="display-root" id="displayMode" role="dialog" aria-modal="true" aria-label="Big screen" hidden>
+      <section class="display-mode display-controller" id="displayController" aria-labelledby="controllerTitle" hidden>
+        <header class="controller-bar">
+          <div class="controller-heading">
+            <h2 class="controller-title" id="controllerTitle"></h2>
+            <p class="controller-meta">
+              <span id="controllerCount"></span>
+              <span id="controllerProgress"></span>
+            </p>
+          </div>
+          <span class="display-status" id="controllerConnection" role="status" aria-live="polite"></span>
+          <button class="display-exit" id="controllerExit" type="button" aria-label="Exit big screen mode" title="Exit (Esc)"><i data-lucide="x" aria-hidden="true"></i></button>
+        </header>
+        <div class="controller-body">
+          <form class="add-task controller-add" id="controllerAddForm" hidden>
+            <label class="sr-only" for="controllerTaskInput">Add a task</label>
+            <input id="controllerTaskInput" name="task" maxlength="240" placeholder="Add a task" autocomplete="off" />
+            <button class="button button-primary" type="submit">Add task</button>
+          </form>
+          <div class="task-tabs" id="controllerTabs" role="tablist" aria-label="Filter tasks">
+            <button class="task-tab is-active" type="button" role="tab" aria-selected="true" aria-controls="controllerTaskList" data-filter="all">All Tasks <span data-count>0</span></button>
+            <button class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="controllerTaskList" data-filter="todo">To Do <span data-count>0</span></button>
+            <button class="task-tab" type="button" role="tab" aria-selected="false" aria-controls="controllerTaskList" data-filter="completed">Completed <span data-count>0</span></button>
+          </div>
+          <div class="task-list controller-task-list" id="controllerTaskList" role="tabpanel" tabindex="0" aria-label="Tasks"></div>
+          <p class="empty-tasks" id="controllerEmptyTasks" hidden>No tasks yet. A suspiciously quiet start.</p>
+          <p class="sr-only" id="controllerReorderStatus" role="status" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section class="display-mode display-viewboard" id="displayViewboard" aria-labelledby="viewboardTitle" hidden>
+        <header class="viewboard-bar">
+          <div class="viewboard-heading">
+            <h2 class="viewboard-title" id="viewboardTitle"></h2>
+            <p class="viewboard-meta">
+              <span id="viewboardProgressText"></span>
+              <span class="display-status" id="viewboardConnection" role="status" aria-live="polite"></span>
+            </p>
+          </div>
+          <div class="viewboard-progress" id="viewboardProgress" role="progressbar" aria-label="Tasks completed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="viewboardProgressBar"></span>
+          </div>
+          <button class="display-exit" id="viewboardExit" type="button" aria-label="Exit big screen mode" title="Exit (Esc)"><i data-lucide="x" aria-hidden="true"></i></button>
+        </header>
+        <div class="viewboard-body">
+          <section class="viewboard-now" id="viewboardNow" aria-label="Task now">
+            <h3 class="viewboard-now-label" id="viewboardNowLabel">Task now</h3>
+            <p class="viewboard-now-text" id="viewboardNowText"></p>
+            <p class="viewboard-now-meta" id="viewboardNowMeta"></p>
+          </section>
+          <div class="viewboard-columns">
+            <section class="viewboard-column" aria-labelledby="viewboardUpNextTitle">
+              <h3 class="viewboard-column-title" id="viewboardUpNextTitle">Up next <span id="viewboardUpNextCount"></span></h3>
+              <ul class="viewboard-list" id="viewboardUpNext"></ul>
+              <p class="viewboard-empty" id="viewboardUpNextEmpty" hidden>Nothing else waiting.</p>
+            </section>
+            <section class="viewboard-column" aria-labelledby="viewboardDoneTitle">
+              <h3 class="viewboard-column-title" id="viewboardDoneTitle">Done <span id="viewboardDoneCount"></span></h3>
+              <ul class="viewboard-list viewboard-done-list" id="viewboardDone"></ul>
+              <p class="viewboard-empty" id="viewboardDoneEmpty" hidden>Nothing checked off yet.</p>
+            </section>
+          </div>
+        </div>
+        <div class="viewboard-ticker" id="viewboardTicker" aria-live="polite" aria-relevant="additions"></div>
+      </section>
+    </div>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>

@@ -728,6 +728,10 @@ input::placeholder {
   animation: row-arrive 220ms ease both;
 }
 
+.task-row.is-settled {
+  animation: none;
+}
+
 @keyframes row-arrive {
   from {
     opacity: 0;

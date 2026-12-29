@@ -12,6 +12,8 @@ const state = {
   pointerDrag: null,
   dragSubmitted: false,
   dragExpectedOrder: null,
+  reorderPending: false,
+  seenTodoIds: new Set(),
   display: {
     mode: null,
     filter: 'all',
@@ -628,6 +630,7 @@ function buildTaskRow(todo, { mayEdit, reorderable, inlineEdit = false }) {
 function renderTaskRows(view, todos, { animate = true, inlineEdit = false, filter = state.taskFilter } = {}) {
   const list = byId(view.list);
   const empty = byId(view.empty);
+  const firstRender = !state.seenTodoIds.size;
   list.setAttribute('aria-busy', 'false');
   const oldPositions = animate
     ? new Map([...list.children].map((row) => [row.dataset.todoId, row.getBoundingClientRect().top]))
@@ -641,11 +644,13 @@ function renderTaskRows(view, todos, { animate = true, inlineEdit = false, filte
 
   for (const todo of filteredTodos) {
     const row = buildTaskRow(todo, { mayEdit, reorderable, inlineEdit });
+    const isNew = !firstRender && !state.seenTodoIds.has(todo.id);
+    if (!isNew) row.classList.add('is-settled');
     list.appendChild(row);
     const oldTop = oldPositions.get(todo.id);
-    if (oldTop !== undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (state.reorderPending && oldTop !== undefined) {
       const offset = oldTop - row.getBoundingClientRect().top;
-      if (Math.abs(offset) > 1) {
+      if (Math.abs(offset) > 1 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         row.animate(
           [{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }],
           { duration: 230, easing: 'cubic-bezier(0.2, 0.75, 0.25, 1)' }
@@ -653,6 +658,8 @@ function renderTaskRows(view, todos, { animate = true, inlineEdit = false, filte
       }
     }
   }
+  state.reorderPending = false;
+  for (const todo of todos) state.seenTodoIds.add(todo.id);
   renderIcons();
 }
 
@@ -707,6 +714,8 @@ function attachTaskListInteractions(view) {
     if (targetIndex < 0 || targetIndex >= currentIds.length) return;
     const nextOrder = reorderTodoIds(currentIds, sourceId, currentIds[targetIndex], moveDown);
     if (nextOrder && sendSocket({ type: 'todo:reorder', todoIds: nextOrder })) {
+      state.reorderPending = true;
+      row.classList.add('is-settled');
       status.textContent = `Reorder requested for ${row.querySelector('.task-text').textContent}.`;
     }
   });
@@ -761,6 +770,7 @@ function attachTaskListInteractions(view) {
         state.dragSubmitted = sendSocket({ type: 'todo:reorder', todoIds });
         if (state.dragSubmitted) {
           state.dragExpectedOrder = todoIds;
+          state.reorderPending = true;
           status.textContent = 'Task order updated.';
         } else {
           renderTaskViews();
@@ -768,6 +778,7 @@ function attachTaskListInteractions(view) {
       }
     }
     drag.row.classList.remove('is-dragging');
+    drag.row.classList.add('is-settled');
     state.pointerDrag = null;
     if (list.hasPointerCapture(event.pointerId)) list.releasePointerCapture(event.pointerId);
   });
@@ -900,6 +911,7 @@ function connectSocket() {
       if (state.dragSubmitted && state.room) {
         state.dragSubmitted = false;
         state.dragExpectedOrder = null;
+        state.reorderPending = false;
         renderTaskViews();
       }
       return;
@@ -1450,6 +1462,7 @@ async function enterDisplayMode(mode) {
   const root = byId('displayMode');
   state.display.mode = mode;
   state.display.filter = 'all';
+  for (const todo of state.room.todos || []) state.seenTodoIds.add(todo.id);
   state.display.lastControllerKey = mode === 'controller' ? controllerDataKey(state.room) : null;
   state.display.controllerPendingKey = null;
   state.display.lastTodos = (state.room.todos || []).map((todo) => ({ ...todo }));

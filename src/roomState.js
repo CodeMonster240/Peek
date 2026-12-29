@@ -26,7 +26,7 @@ function addTodo(room, text, author) {
     return room;
   }
 
-  room.todos.push({
+  room.todos.unshift({
     id: randomUUID(),
     text: safeText,
     done: false,
